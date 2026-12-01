@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PGO Demonstrator - GCC profile-guided optimization</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="app">
+  <!-- ============================ Side navigation ============================ -->
+  <aside class="rail" aria-label="Dashboard sections">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="2" y="18" width="6" height="12" rx="1"/>
+        <rect x="10" y="12" width="6" height="18" rx="1"/>
+        <rect x="18" y="6" width="6" height="24" rx="1"/>
+        <path d="M3 10 L13 5 L21 9 L29 2" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div>
+        <strong>PGO Demonstrator</strong>
+        <span>Profile-guided optimization with GCC</span>
+      </div>
+    </div>
+    <nav id="nav">
+      <a href="#overview">Overview</a>
+      <a href="#source">Source code</a>
+      <a href="#pipeline">Compilation pipeline</a>
+      <a href="#profile">Profile generation</a>
+      <a href="#optimization">Optimization</a>
+      <a href="#benchmark">Benchmark results</a>
+      <a href="#assembly">Assembly comparison</a>
+      <a href="#about">About PGO</a>
+    </nav>
+    <div class="rail-foot" id="env-info">Checking compiler...</div>
+  </aside>
+
+  <!-- ================================= Main ================================== -->
+  <main id="main">
+    <header class="controls" aria-label="Experiment settings">
+      <label class="field">
+        <span>Program</span>
+        <select id="sel-sample"></select>
+      </label>
+      <div class="field">
+        <span id="lbl-preset">Workload size</span>
+        <div class="seg" id="seg-preset" role="group" aria-labelledby="lbl-preset"></div>
+      </div>
+      <label class="field">
+        <span>Timed runs</span>
+        <input type="number" id="inp-runs" min="3" max="25" step="1" value="9">
+      </label>
+      <div class="control-actions">
+        <button class="btn primary" data-action="full">Run full pipeline</button>
+        <button class="btn" data-action="reset">Reset</button>
+      </div>
+    </header>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div id="banner" class="banner" hidden></div>
+
+    <!-- ------------------------------- Overview ------------------------------ -->
+    <section id="overview" data-section hidden>
+      <div class="hero">
+        <h1>Does profile feedback make this program faster? Measure it with GCC.</h1>
+        <p>
+          This dashboard builds the same C++ program three ways &mdash; plain <code>-O2</code>,
+          instrumented, and rebuilt with the recorded profile &mdash; then times the results.
+          Every number comes from the real compiler and real executions on this machine.
+        </p>
+      </div>
+
+      <div class="flow" id="flow" aria-label="Pipeline status"></div>
+
+      <div id="overview-result"></div>
+
+      <div class="grid3">
+        <article class="card">
+          <h3>What happens</h3>
+          <p>GCC compiles the sample, runs a training workload to record which branches and calls
+             are hot, then recompiles using that record. Baseline and PGO binaries are built from
+             identical source with identical flags apart from <code>-fprofile-use</code>.</p>
+        </article>
+        <article class="card">
+          <h3>What is measured</h3>
+          <p>One untimed warm-up, then the number of timed runs you choose. Results use the
+             <strong>median</strong>, which resists outliers. All binaries get exactly the same
+             input arguments, and their output checksums must match.</p>
+        </article>
+        <article class="card">
+          <h3>What is not promised</h3>
+          <p>PGO can help, do nothing, or even hurt, depending on the program, the training input
+             and the machine. Differences smaller than the measured noise are reported as
+             inconclusive rather than as wins.</p>
+        </article>
+      </div>
+
+      <article class="card">
+        <h3>Safety</h3>
+        <p>Only the bundled sample programs can be compiled. The browser picks a sample, a
+           workload size and a run count; it cannot send source code or commands. Compilers
+           and binaries are launched without a shell, with timeouts, inside a temporary
+           per-run workspace.</p>
+      </article>
+    </section>
+
+    <!-- ------------------------------ Source code ---------------------------- -->
+    <section id="source" data-section hidden>
+      <h2>Source code</h2>
+      <div id="source-meta"></div>
+      <div class="code-wrap">
+        <pre class="gutter" id="source-gutter" aria-hidden="true"></pre>
+        <pre class="code" id="source-code" tabindex="0" aria-label="C++ source code"></pre>
+      </div>
+    </section>
+
+    <!-- ---------------------------- Compilation pipeline --------------------- -->
+    <section id="pipeline" data-section hidden>
+      <h2>Compilation pipeline</h2>
+      <p class="lede">Seven steps, each executed for real. Run them one at a time, or use
+        <em>Run full pipeline</em>. Running a step also runs anything it depends on, and
+        re-running a step discards results that were computed from it.</p>
+      <div id="pipeline-steps" class="steps"></div>
+      <div class="chart-box short" id="box-steps" hidden>
+        <h3>Time spent in each step</h3>
+        <div class="canvas-wrap"><canvas id="chart-steps"></canvas></div>
+      </div>
+    </section>
+
+    <!-- ---------------------------- Profile generation ----------------------- -->
+    <section id="profile" data-section hidden>
+      <h2>Profile generation</h2>
+      <p class="lede">The instrumented binary counts how often each branch and call target is
+        used. When it exits, it writes those counters to <code>.gcda</code> files in a dedicated
+        profile directory that is created fresh for every run.</p>
+      <div class="action-row">
+        <button class="btn" data-action="upto" data-step="instrument_build">Build instrumented binary</button>
+        <button class="btn primary" data-action="upto" data-step="profile_run">Generate profile data</button>
+      </div>
+      <div id="profile-body"></div>
+      <div class="chart-box short" id="box-profile" hidden>
+        <h3>Cost of instrumentation (wall time, one training run)</h3>
+        <div class="canvas-wrap"><canvas id="chart-profile"></canvas></div>
+      </div>
+    </section>
+
+    <!-- ------------------------------ Optimization --------------------------- -->
+    <section id="optimization" data-section hidden>
+      <h2>Optimization with the profile</h2>
+      <p class="lede">The same source is compiled again with <code>-fprofile-use</code> pointing
+        at the same profile directory and the same object-file path. GCC will warn, and this
+        app will stop, if the profile cannot be matched to the code.</p>
+      <div class="action-row">
+        <button class="btn primary" data-action="upto" data-step="pgo_build">Build PGO binary</button>
+      </div>
+      <div id="opt-body"></div>
+    </section>
+
+    <!-- ------------------------------ Benchmark ------------------------------ -->
+    <section id="benchmark" data-section hidden>
+      <h2>Benchmark results</h2>
+      <p class="lede">Baseline and PGO binaries run the identical workload. The headline figure
+        is the percentage difference between medians. A positive value means PGO was faster.</p>
+      <div class="action-row">
+        <button class="btn primary" data-action="upto" data-step="pgo_run">Run benchmark</button>
+        <button class="btn" data-action="upto" data-step="rebench">Re-run interleaved</button>
+        <div class="seg" id="seg-metric" role="group" aria-label="Timing metric">
+          <button data-metric="wall">Process wall time</button>
+          <button data-metric="kernel">In-program kernel time</button>
+        </div>
+      </div>
+      <div id="bench-body"></div>
+      <div class="chart-grid" id="bench-charts" hidden>
+        <div class="chart-box">
+          <h3>Median runtime</h3>
+          <div class="canvas-wrap"><canvas id="chart-median"></canvas></div>
+        </div>
+        <div class="chart-box">
+          <h3>Every timed run</h3>
+          <div class="canvas-wrap"><canvas id="chart-runs"></canvas></div>
+        </div>
+      </div>
+      <div id="bench-table"></div>
+    </section>
+
+    <!-- --------------------------- Assembly comparison ----------------------- -->
+    <section id="assembly" data-section hidden>
+      <h2>Assembly comparison</h2>
+      <p class="lede">Both binaries are disassembled with <code>objdump</code> and the hot function
+        is extracted. Local jump targets are renamed to <code>.L</code> labels and alignment
+        padding is removed so the two listings can be compared line by line.</p>
+      <div class="action-row">
+        <button class="btn primary" data-action="upto" data-step="compare">Compare assembly</button>
+      </div>
+      <div id="asm-summary"></div>
+      <div class="chart-box short" id="box-asm" hidden>
+        <h3>Instructions per function</h3>
+        <div class="canvas-wrap"><canvas id="chart-asm"></canvas></div>
+      </div>
+      <div id="asm-view"></div>
+    </section>
+
+    <!-- --------------------------------- About ------------------------------- -->
+    <section id="about" data-section hidden>
+      <h2>About PGO</h2>
+      <div class="prose">
+        <p><strong>Profile-guided optimization</strong> (also called feedback-directed optimization)
+          replaces the compiler's guesses about program behaviour with measurements. Without a
+          profile, GCC estimates branch probabilities from heuristics. With a profile, it knows
+          which branches are taken, which functions are hot, and which call targets dominate.</p>
+
+        <h3>The GCC workflow</h3>
+        <ol>
+          <li><code>-fprofile-generate=DIR</code> builds a binary that counts events at run time.</li>
+          <li>Running it on a representative workload writes <code>.gcda</code> files into <code>DIR</code>.</li>
+          <li><code>-fprofile-use=DIR</code> rebuilds the program, reading those counts.</li>
+        </ol>
+        <p>The profile is tied to the exact source and the exact object path used to create it, which
+          is why this app reuses one object-file path for the instrumented and PGO builds. If the
+          source changes after profiling, GCC reports a coverage mismatch.</p>
+
+        <h3>Typical effects</h3>
+        <ul>
+          <li><strong>Block layout:</strong> hot paths become straight-line code; cold code can be moved into a
+            separate <code>.cold</code> fragment away from the hot loop.</li>
+          <li><strong>Inlining and cloning:</strong> hot call sites are inlined more eagerly, cold ones less.</li>
+          <li><strong>Indirect call promotion:</strong> a dominant virtual or function-pointer target is called directly behind a guard.</li>
+          <li><strong>Switch and loop decisions:</strong> case ordering, unrolling and peeling follow measured trip counts and frequencies.</li>
+        </ul>
+
+        <h3>Why results vary</h3>
+        <ul>
+          <li><strong>Training input matters.</strong> A profile that is not representative can mislead the compiler.</li>
+          <li><strong>Modern CPUs already predict well.</strong> Branch predictors can absorb much of what layout changes would save.</li>
+          <li><strong>Small programs have little to gain.</strong> Benefits tend to grow with code size and branchiness.</li>
+          <li><strong>Machine noise is real.</strong> Frequency scaling, other processes and thermal limits move timings by a few percent.</li>
+        </ul>
+
+        <h3>Reading this app's verdicts</h3>
+        <p>A result is called <em>faster</em> or <em>slower</em> only when the median difference exceeds
+          both a 2% floor and twice the larger run-to-run spread (median absolute deviation) of the two
+          binaries. Otherwise it is called <em>inconclusive</em>. Re-running or using the interleaved
+          benchmark is the right way to firm up a borderline result.</p>
+
+        <h3>Further reading</h3>
+        <ul>
+          <li>GCC manual: <em>Program Instrumentation Options</em> (<code>-fprofile-generate</code>, <code>-fprofile-use</code>, <code>-fprofile-dir</code>).</li>
+          <li>GCC manual: <em>Optimize Options</em>, which lists what <code>-fprofile-use</code> enables.</li>
+          <li><code>gcov</code> and <code>gcov-dump</code> for inspecting the profile data itself.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>

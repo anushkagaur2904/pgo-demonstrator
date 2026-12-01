@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+workspace/*
+!workspace/.gitkeep
+static/vendor/chart.umd.min.js
